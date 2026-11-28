@@ -4,6 +4,7 @@ import { DrizzleModule } from '@nestjs/drizzle';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
+import { FoldersModule } from './folders/folders.module.js';
 import { NotesModule } from './notes/notes.module.js';
 
 @Module({
@@ -14,6 +15,7 @@ import { NotesModule } from './notes/notes.module.js';
       connection: process.env.DATABASE_URL!,
     }),
     NotesModule,
+    FoldersModule,
   ],
   controllers: [AppController],
   providers: [AppService],

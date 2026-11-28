@@ -19,6 +19,20 @@ export class NoteAlreadyExistsException extends AppException {
   }
 }
 
+export class NoteOrderMismatchException extends AppException {
+  constructor(folder: string, missing: number[], unexpected: number[]) {
+    super(
+      ErrorCode.NOTE_ORDER_MISMATCH,
+      `noteIds must list every note in "${folder || '/'}" exactly once`,
+      HttpStatus.CONFLICT,
+      [
+        ...missing.map((id) => ({ path: 'noteIds', message: `Missing note ${id}` })),
+        ...unexpected.map((id) => ({ path: 'noteIds', message: `Note ${id} is not in this folder` })),
+      ],
+    );
+  }
+}
+
 export function notePath(folder: string, title: string): string {
   return `${folder ? `${folder}/` : ''}${title}.md`;
 }

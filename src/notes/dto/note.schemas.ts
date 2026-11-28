@@ -7,7 +7,8 @@ export const MAX_CONTENT_LENGTH = 1_000_000;
 // Characters Obsidian refuses in file names (`\ / :` everywhere, the rest on Windows or because they break links).
 const FORBIDDEN_NAME_CHARS = /[\\/:*?"<>|#^[\]]/;
 
-const nameSegment = z
+/** One file or folder name. */
+export const nameSegment = z
   .string()
   .trim()
   .min(1)
@@ -53,12 +54,16 @@ export const obsidianContentSchema = z
     }
   });
 
+/** 0-based place in the folder. Past the end means "at the end". Omitted on create: appended. */
+export const notePositionSchema = z.number().int().min(0).max(1_000_000);
+
 export const createNoteSchema = z
   .strictObject({
     title: noteTitleSchema,
     folder: noteFolderSchema.default(''),
     // prefault, not default: a default skips the transform, so '' would come out unparsed.
     content: obsidianContentSchema.prefault(''),
+    position: notePositionSchema.optional(),
   })
   .meta({ id: 'CreateNote' });
 export type CreateNoteDto = z.output<typeof createNoteSchema>;
@@ -68,9 +73,10 @@ export const updateNoteSchema = z
     title: noteTitleSchema,
     folder: noteFolderSchema,
     content: obsidianContentSchema,
+    position: notePositionSchema,
   })
   .partial()
-  .refine((v) => Object.keys(v).length > 0, 'Provide at least one of title, folder or content')
+  .refine((v) => Object.keys(v).length > 0, 'Provide at least one of title, folder, content or position')
   .meta({ id: 'UpdateNote' });
 export type UpdateNoteDto = z.output<typeof updateNoteSchema>;
 
@@ -107,6 +113,8 @@ export const noteResponseSchema = z
     folder: z.string(),
     /** Vault-relative file path, e.g. `Projects/Roadmap.md`. */
     path: z.string(),
+    /** 0-based order within the folder. */
+    position: z.number().int(),
     content: z.string(),
     frontmatter: z.record(z.string(), z.json()),
     tags: z.array(z.string()),
@@ -125,3 +133,21 @@ export const noteListResponseSchema = z
   })
   .meta({ id: 'NoteList' });
 export type NoteListResponseDto = z.infer<typeof noteListResponseSchema>;
+
+export const listFolderNotesQuerySchema = z.strictObject({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  /** `nextCursor` from the previous page: the position to continue from. */
+  cursor: z.coerce.number().int().min(0).optional(),
+});
+export type ListFolderNotesQueryDto = z.output<typeof listFolderNotesQuerySchema>;
+
+export const reorderNotesSchema = z
+  .strictObject({
+    /** Every note in the folder, in the new order. */
+    noteIds: z
+      .array(z.number().int().positive().max(2_147_483_647))
+      .max(10_000)
+      .refine((ids) => new Set(ids).size === ids.length, 'Each note id may appear only once'),
+  })
+  .meta({ id: 'ReorderNotes' });
+export type ReorderNotesDto = z.output<typeof reorderNotesSchema>;

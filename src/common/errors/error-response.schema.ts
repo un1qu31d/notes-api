@@ -13,6 +13,15 @@ export const ErrorCode = {
   INTERNAL_ERROR: 'INTERNAL_ERROR',
   NOTE_NOT_FOUND: 'NOTE_NOT_FOUND',
   NOTE_ALREADY_EXISTS: 'NOTE_ALREADY_EXISTS',
+  /** The note ids sent to reorder a folder aren't exactly the folder's notes (the client's view is stale). */
+  NOTE_ORDER_MISMATCH: 'NOTE_ORDER_MISMATCH',
+  FOLDER_NOT_FOUND: 'FOLDER_NOT_FOUND',
+  FOLDER_ALREADY_EXISTS: 'FOLDER_ALREADY_EXISTS',
+  FOLDER_NOT_EMPTY: 'FOLDER_NOT_EMPTY',
+  /** Renaming or deleting the vault root, or moving a folder into itself. */
+  INVALID_FOLDER_OPERATION: 'INVALID_FOLDER_OPERATION',
+  /** Another request changed the same data meanwhile; retrying is safe. */
+  CONCURRENT_MODIFICATION: 'CONCURRENT_MODIFICATION',
 } as const;
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
 

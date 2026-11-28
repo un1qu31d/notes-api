@@ -9,6 +9,7 @@ const row = (overrides: Partial<NoteRow> = {}): NoteRow => ({
   id: 1,
   title: 'Roadmap',
   folder: 'Projects',
+  position: 0,
   content: '',
   frontmatter: {},
   tags: [],
@@ -45,14 +46,25 @@ describe('NotesService', () => {
       tags: ['plan', 'q4'],
       aliases: [],
       links: [{ target: 'Goals', subpath: null, alias: null, embed: false }],
-    });
+    }, undefined);
     expect(noteResponseSchema.parse(note)).toMatchObject({ path: 'Projects/Roadmap.md', content });
   });
 
   it('only touches the derived columns when the content changes', async () => {
     repository.update.mockResolvedValue(row({ title: 'Renamed' }));
     await service.update(1, updateNoteSchema.parse({ title: 'Renamed' }));
-    expect(repository.update).toHaveBeenCalledWith(1, { title: 'Renamed' });
+    expect(repository.update).toHaveBeenCalledWith(1, { title: 'Renamed' }, undefined);
+  });
+
+  it('passes the requested position through on create and update', async () => {
+    repository.create.mockImplementation(async (values: Partial<NoteRow>) => row(values));
+    repository.update.mockResolvedValue(row({ position: 2 }));
+
+    await service.create(createNoteSchema.parse({ title: 'x', position: 3 }));
+    await service.update(1, updateNoteSchema.parse({ folder: 'Archive', position: 2 }));
+
+    expect(repository.create).toHaveBeenCalledWith(expect.objectContaining({ title: 'x' }), 3);
+    expect(repository.update).toHaveBeenCalledWith(1, { folder: 'Archive' }, 2);
   });
 
   it('throws NoteNotFoundException for a missing note on read, update and delete', async () => {
