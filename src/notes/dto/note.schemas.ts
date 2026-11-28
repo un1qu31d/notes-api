@@ -1,0 +1,127 @@
+import { z } from 'zod';
+import { FrontmatterError, parseObsidianNote } from '../obsidian/obsidian-parser.js';
+
+/** Obsidian notes are plain files; 1 MB of Markdown is far past any real note. */
+export const MAX_CONTENT_LENGTH = 1_000_000;
+
+// Characters Obsidian refuses in file names (`\ / :` everywhere, the rest on Windows or because they break links).
+const FORBIDDEN_NAME_CHARS = /[\\/:*?"<>|#^[\]]/;
+
+const nameSegment = z
+  .string()
+  .trim()
+  .min(1)
+  .max(255)
+  .refine((s) => !FORBIDDEN_NAME_CHARS.test(s), 'Must not contain any of \\ / : * ? " < > | # ^ [ ]')
+  .refine((s) => !s.startsWith('.'), 'Must not start with "."')
+  // oxlint-disable-next-line no-control-regex
+  .refine((s) => !/[\u0000-\u001f]/.test(s), 'Must not contain control characters');
+
+/** The note's file name without `.md`, which is what `[[wikilinks]]` point at. */
+export const noteTitleSchema = z
+  .string()
+  .trim()
+  .transform((s) => s.replace(/\.md$/i, ''))
+  .pipe(nameSegment);
+
+/** Vault-relative folder, e.g. `Projects/2026`; `""` is the vault root. */
+export const noteFolderSchema = z
+  .string()
+  .trim()
+  .max(1024)
+  .transform((s) => s.replace(/^\/+|\/+$/g, ''))
+  .pipe(
+    z.string().refine((s) => s === '' || s.split('/').every((seg) => nameSegment.safeParse(seg).success), {
+      message: 'Each folder segment must be a valid Obsidian name (no \\ : * ? " < > | # ^ [ ], no leading ".")',
+    }),
+  );
+
+/** Raw Obsidian Markdown, optionally starting with a `---` YAML properties block. Parsed while validating. */
+export const obsidianContentSchema = z
+  .string()
+  .max(MAX_CONTENT_LENGTH)
+  .transform((raw, ctx) => {
+    try {
+      return { raw, ...parseObsidianNote(raw) };
+    } catch (error) {
+      if (!(error instanceof FrontmatterError)) throw error;
+      ctx.addIssue({
+        code: 'custom',
+        message: `Invalid frontmatter${error.line ? ` (line ${error.line})` : ''}: ${error.message}`,
+      });
+      return z.NEVER;
+    }
+  });
+
+export const createNoteSchema = z
+  .strictObject({
+    title: noteTitleSchema,
+    folder: noteFolderSchema.default(''),
+    // prefault, not default: a default skips the transform, so '' would come out unparsed.
+    content: obsidianContentSchema.prefault(''),
+  })
+  .meta({ id: 'CreateNote' });
+export type CreateNoteDto = z.output<typeof createNoteSchema>;
+
+export const updateNoteSchema = z
+  .strictObject({
+    title: noteTitleSchema,
+    folder: noteFolderSchema,
+    content: obsidianContentSchema,
+  })
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, 'Provide at least one of title, folder or content')
+  .meta({ id: 'UpdateNote' });
+export type UpdateNoteDto = z.output<typeof updateNoteSchema>;
+
+export const noteIdSchema = z.coerce.number().int().positive().max(2_147_483_647);
+
+export const listNotesQuerySchema = z.strictObject({
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  /** `nextCursor` from the previous page. */
+  cursor: noteIdSchema.optional(),
+  folder: noteFolderSchema.optional(),
+  tag: z
+    .string()
+    .trim()
+    .min(1)
+    .max(255)
+    .transform((t) => t.replace(/^#/, '').toLowerCase())
+    .optional(),
+  /** Case-insensitive match on the title. */
+  q: z.string().trim().min(1).max(255).optional(),
+});
+export type ListNotesQueryDto = z.output<typeof listNotesQuerySchema>;
+
+const wikiLinkSchema = z.object({
+  target: z.string(),
+  subpath: z.string().nullable(),
+  alias: z.string().nullable(),
+  embed: z.boolean(),
+});
+
+export const noteResponseSchema = z
+  .object({
+    id: z.number().int(),
+    title: z.string(),
+    folder: z.string(),
+    /** Vault-relative file path, e.g. `Projects/Roadmap.md`. */
+    path: z.string(),
+    content: z.string(),
+    frontmatter: z.record(z.string(), z.json()),
+    tags: z.array(z.string()),
+    aliases: z.array(z.string()),
+    links: z.array(wikiLinkSchema),
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
+  })
+  .meta({ id: 'Note' });
+export type NoteResponseDto = z.infer<typeof noteResponseSchema>;
+
+export const noteListResponseSchema = z
+  .object({
+    items: z.array(noteResponseSchema),
+    nextCursor: z.number().int().nullable(),
+  })
+  .meta({ id: 'NoteList' });
+export type NoteListResponseDto = z.infer<typeof noteListResponseSchema>;
