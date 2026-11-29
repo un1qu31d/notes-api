@@ -19,7 +19,13 @@ async function bootstrap() {
     .setDescription('Obsidian-compatible notes')
     .setVersion('1.0')
     .build();
-  const documentFactory = () => SwaggerModule.createDocument(app, config);
+  const documentFactory = () =>
+    SwaggerModule.createDocument(app, config, {
+      // SDK method names: `notes_create`, `folders_reorderNotes`. The default is `NotesController_create`;
+      // the controller prefix stays because both controllers have create, findOne, update, remove.
+      operationIdFactory: (controllerKey: string, methodKey: string) =>
+        `${controllerKey.replace(/Controller$/, '').toLowerCase()}_${methodKey}`,
+    });
   SwaggerModule.setup('api', app, documentFactory);
 
   await app.listen(process.env.PORT ?? 3000);

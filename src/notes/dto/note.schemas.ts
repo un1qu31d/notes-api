@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { FrontmatterError, parseObsidianNote } from '../obsidian/obsidian-parser.js';
+import { FrontmatterError, type FrontmatterValue, parseObsidianNote } from '../obsidian/obsidian-parser.js';
 
 /** Obsidian notes are plain files; 1 MB of Markdown is far past any real note. */
 export const MAX_CONTENT_LENGTH = 1_000_000;
@@ -99,6 +99,22 @@ export const listNotesQuerySchema = z.strictObject({
 });
 export type ListNotesQueryDto = z.output<typeof listNotesQuerySchema>;
 
+/** Any JSON value a property can hold. Named so generated clients get `FrontmatterValue`, not `__schema0`. */
+// Written out rather than z.json(): z.json() recurses through an inner unnamed schema, which would still
+// surface as `__schema0`. Naming the lazy schema itself puts the name on the recursive reference.
+export const frontmatterValueSchema: z.ZodType<FrontmatterValue> = z
+  .lazy(() =>
+    z.union([
+      z.string(),
+      z.number(),
+      z.boolean(),
+      z.null(),
+      z.array(frontmatterValueSchema),
+      z.record(z.string(), frontmatterValueSchema),
+    ]),
+  )
+  .meta({ id: 'FrontmatterValue' });
+
 const wikiLinkSchema = z.object({
   target: z.string(),
   subpath: z.string().nullable(),
@@ -116,7 +132,7 @@ export const noteResponseSchema = z
     /** 0-based order within the folder. */
     position: z.number().int(),
     content: z.string(),
-    frontmatter: z.record(z.string(), z.json()),
+    frontmatter: z.record(z.string(), frontmatterValueSchema),
     tags: z.array(z.string()),
     aliases: z.array(z.string()),
     links: z.array(wikiLinkSchema),
