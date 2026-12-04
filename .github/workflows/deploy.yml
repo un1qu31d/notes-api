@@ -68,10 +68,17 @@ jobs:
         env:
           TARGET: ${{ secrets.DROPLET_USER }}@${{ secrets.DROPLET_HOST }}
         run: |
-          ssh "$TARGET" 'bash -lc "
+          ssh "$TARGET" bash -s <<'EOF'
             set -e
+            # A non-interactive SSH shell skips ~/.bashrc, so load nvm (if Node was installed with it) by hand.
+            export NVM_DIR="$HOME/.nvm"
+            if [ -s "$NVM_DIR/nvm.sh" ]; then . "$NVM_DIR/nvm.sh"; fi
+            for tool in node pm2; do
+              command -v "$tool" >/dev/null || { echo "::error::$tool not found on the server for $(whoami)"; exit 1; }
+            done
+
             cd /var/www/notes/api
             node dist/db/migrate.js
             pm2 reload notes-api --update-env || pm2 start dist/main.js --name notes-api
             pm2 save
-          "'
+          EOF
