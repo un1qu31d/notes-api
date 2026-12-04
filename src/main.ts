@@ -8,6 +8,10 @@ import { HttpExceptionFilter } from './common/errors/http-exception.filter.js';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // Served at http://notes.ch1l4v3r7.com/api/: nginx passes /api/ through unchanged, so the app owns the prefix.
+  app.setGlobalPrefix('api');
+  // Trust nginx on the same host, so req.ip and req.protocol are the client's and not the proxy's.
+  app.set('trust proxy', 'loopback');
 
   // Notes may be up to 1M characters (MAX_CONTENT_LENGTH); Express' default JSON limit is 100 kB.
   app.useBodyParser('json', { limit: '4mb' });
@@ -26,7 +30,8 @@ async function bootstrap() {
       operationIdFactory: (controllerKey: string, methodKey: string) =>
         `${controllerKey.replace(/Controller$/, '').toLowerCase()}_${methodKey}`,
     });
-  SwaggerModule.setup('api', app, documentFactory);
+  // UI at /api/docs, spec at /api/docs-json (the SDK generates from it). Not /api: that is now AppController's GET /.
+  SwaggerModule.setup('api/docs', app, documentFactory);
 
   await app.listen(process.env.PORT ?? 3000);
 }
