@@ -29,12 +29,29 @@ jobs:
       - name: Set up SSH
         env:
           DROPLET_HOST: ${{ secrets.DROPLET_HOST }}
+          DROPLET_USER: ${{ secrets.DROPLET_USER }}
           DROPLET_SSH_KEY: ${{ secrets.DROPLET_SSH_KEY }}
         run: |
+          for name in DROPLET_HOST DROPLET_USER DROPLET_SSH_KEY; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Repository secret $name is missing or empty (Settings > Secrets and variables > Actions)."
+              exit 1
+            fi
+          done
+          case "$DROPLET_HOST" in
+            *@*|*://*|*' '*) echo "::error::DROPLET_HOST must be only the IP or hostname, e.g. 164.90.1.2"; exit 1 ;;
+          esac
+
           mkdir -p ~/.ssh
           printf '%s\n' "$DROPLET_SSH_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
-          ssh-keyscan -H "$DROPLET_HOST" >> ~/.ssh/known_hosts
+
+          for attempt in 1 2 3; do
+            ssh-keyscan -T 10 -H "$DROPLET_HOST" >> ~/.ssh/known_hosts 2>/dev/null && [ -s ~/.ssh/known_hosts ] && exit 0
+            sleep 5
+          done
+          echo "::error::Could not reach SSH on $DROPLET_HOST:22. Check the IP, and that the droplet's firewall (ufw and any DigitalOcean Cloud Firewall) allows port 22 from anywhere."
+          exit 1
 
       # Upload the built app; the server's .env is left in place.
       - name: Upload build
