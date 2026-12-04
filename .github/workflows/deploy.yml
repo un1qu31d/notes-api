@@ -1,0 +1,60 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      # Everything that needs memory happens here, on the GitHub runner.
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      # Keep only runtime dependencies for the server.
+      - run: npm prune --omit=dev
+
+      - name: Set up SSH
+        env:
+          DROPLET_HOST: ${{ secrets.DROPLET_HOST }}
+          DROPLET_SSH_KEY: ${{ secrets.DROPLET_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DROPLET_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "$DROPLET_HOST" >> ~/.ssh/known_hosts
+
+      # Upload the built app; the server's .env is left in place.
+      - name: Upload build
+        env:
+          TARGET: ${{ secrets.DROPLET_USER }}@${{ secrets.DROPLET_HOST }}
+        run: |
+          ssh "$TARGET" 'mkdir -p /var/www/notes/api'
+          rsync -az --delete --exclude .env \
+            dist drizzle node_modules package.json package-lock.json \
+            "$TARGET:/var/www/notes/api/"
+
+      # The server only migrates and restarts: no install, no build.
+      - name: Migrate and restart
+        env:
+          TARGET: ${{ secrets.DROPLET_USER }}@${{ secrets.DROPLET_HOST }}
+        run: |
+          ssh "$TARGET" 'bash -lc "
+            set -e
+            cd /var/www/notes/api
+            node dist/db/migrate.js
+            pm2 reload notes-api --update-env || pm2 start dist/main.js --name notes-api
+            pm2 save
+          "'
