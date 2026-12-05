@@ -95,10 +95,17 @@ jobs:
             echo "::warning::SDK_DISPATCH_TOKEN is not set: notes-sdk was not notified."
             exit 0
           fi
-          curl -fsS -X POST \
-            -H "Authorization: Bearer $SDK_DISPATCH_TOKEN" \
+          # A secret pasted with a trailing newline or spaces makes GitHub reject the token.
+          token=$(printf '%s' "$SDK_DISPATCH_TOKEN" | tr -d '[:space:]')
+          status=$(curl -sS -o response.json -w '%{http_code}' -X POST \
+            -H "Authorization: Bearer $token" \
             -H "Accept: application/vnd.github+json" \
             -H "X-GitHub-Api-Version: 2022-11-28" \
             https://api.github.com/repos/un1qu31d/notes-sdk/dispatches \
-            -d "{\"event_type\":\"api-deployed\",\"client_payload\":{\"sha\":\"$GITHUB_SHA\"}}"
-          echo "Notified notes-sdk of $GITHUB_SHA"
+            -d "{\"event_type\":\"api-deployed\",\"client_payload\":{\"sha\":\"$GITHUB_SHA\"}}")
+          case "$status" in
+            204) echo "Notified notes-sdk of $GITHUB_SHA" ;;
+            401) echo "::error::SDK_DISPATCH_TOKEN was rejected (401): the token is wrong, expired or deleted. Create a new one and replace the secret."; cat response.json; exit 1 ;;
+            403|404) echo "::error::SDK_DISPATCH_TOKEN can't reach un1qu31d/notes-sdk ($status): give it access to that repository with Contents: Read and write."; cat response.json; exit 1 ;;
+            *) echo "::error::GitHub answered $status"; cat response.json; exit 1 ;;
+          esac
