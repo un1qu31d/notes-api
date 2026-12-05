@@ -105,7 +105,18 @@ jobs:
             -d "{\"event_type\":\"api-deployed\",\"client_payload\":{\"sha\":\"$GITHUB_SHA\"}}")
           case "$status" in
             204) echo "Notified notes-sdk of $GITHUB_SHA" ;;
-            401) echo "::error::SDK_DISPATCH_TOKEN was rejected (401): the token is wrong, expired or deleted. Create a new one and replace the secret."; cat response.json; exit 1 ;;
+            401)
+              echo "::error::SDK_DISPATCH_TOKEN was rejected (401): the token is wrong, expired or deleted. Create a new one and replace the secret."
+              # Describe the secret's shape without printing any of it: a fine-grained token is github_pat_ + 82 characters (93 in all).
+              case "$token" in
+                github_pat_*) kind="fine-grained token (github_pat_…)" ;;
+                ghp_*) kind="classic token (ghp_…)" ;;
+                Bearer*|bearer*) kind="starts with 'Bearer': remove it, the secret must be the token alone" ;;
+                \"*|\'*) kind="starts with a quote: remove the quotes" ;;
+                *) kind="not a GitHub token: no github_pat_ or ghp_ prefix" ;;
+              esac
+              echo "The secret is ${#token} characters long, $kind."
+              cat response.json; exit 1 ;;
             403|404) echo "::error::SDK_DISPATCH_TOKEN can't reach un1qu31d/notes-sdk ($status): give it access to that repository with Contents: Read and write."; cat response.json; exit 1 ;;
             *) echo "::error::GitHub answered $status"; cat response.json; exit 1 ;;
           esac
