@@ -8,6 +8,10 @@ concurrency:
   group: deploy-production
   cancel-in-progress: false
 
+env:
+  APP_DIR: /var/www/notes/api
+  TARGET: ${{ secrets.DROPLET_USER }}@${{ secrets.DROPLET_HOST }}
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -26,97 +30,35 @@ jobs:
       # Keep only runtime dependencies for the server.
       - run: npm prune --omit=dev
 
+      # DROPLET_KNOWN_HOSTS pins the droplet's host key: `ssh-keyscan -H <droplet IP>`, run once from your machine.
       - name: Set up SSH
         env:
-          DROPLET_HOST: ${{ secrets.DROPLET_HOST }}
-          DROPLET_USER: ${{ secrets.DROPLET_USER }}
-          DROPLET_SSH_KEY: ${{ secrets.DROPLET_SSH_KEY }}
+          SSH_KEY: ${{ secrets.DROPLET_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DROPLET_KNOWN_HOSTS }}
         run: |
-          for name in DROPLET_HOST DROPLET_USER DROPLET_SSH_KEY; do
-            if [ -z "${!name}" ]; then
-              echo "::error::Repository secret $name is missing or empty (Settings > Secrets and variables > Actions)."
-              exit 1
-            fi
-          done
-          case "$DROPLET_HOST" in
-            *@*|*://*|*' '*) echo "::error::DROPLET_HOST must be only the IP or hostname, e.g. 164.90.1.2"; exit 1 ;;
-          esac
-
-          mkdir -p ~/.ssh
-          printf '%s\n' "$DROPLET_SSH_KEY" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-
-          for attempt in 1 2 3; do
-            ssh-keyscan -T 10 -H "$DROPLET_HOST" >> ~/.ssh/known_hosts 2>/dev/null && [ -s ~/.ssh/known_hosts ] && exit 0
-            sleep 5
-          done
-          echo "::error::Could not reach SSH on $DROPLET_HOST:22. Check the IP, and that the droplet's firewall (ufw and any DigitalOcean Cloud Firewall) allows port 22 from anywhere."
-          exit 1
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
 
       # Upload the built app; the server's .env is left in place.
       - name: Upload build
-        env:
-          TARGET: ${{ secrets.DROPLET_USER }}@${{ secrets.DROPLET_HOST }}
         run: |
-          ssh "$TARGET" 'mkdir -p /var/www/notes/api'
+          ssh "$TARGET" "mkdir -p $APP_DIR"
           rsync -az --delete --exclude .env \
-            dist drizzle node_modules package.json package-lock.json \
-            "$TARGET:/var/www/notes/api/"
+            dist drizzle node_modules package.json ecosystem.config.cjs "$TARGET:$APP_DIR/"
 
       # The server only migrates and restarts: no install, no build.
       - name: Migrate and restart
-        env:
-          TARGET: ${{ secrets.DROPLET_USER }}@${{ secrets.DROPLET_HOST }}
-        run: |
-          ssh "$TARGET" bash -s <<'EOF'
-            set -e
-            # A non-interactive SSH shell skips ~/.bashrc, so load nvm (if Node was installed with it) by hand.
-            export NVM_DIR="$HOME/.nvm"
-            if [ -s "$NVM_DIR/nvm.sh" ]; then . "$NVM_DIR/nvm.sh"; fi
-            for tool in node pm2; do
-              command -v "$tool" >/dev/null || { echo "::error::$tool not found on the server for $(whoami)"; exit 1; }
-            done
+        run: ssh "$TARGET" "cd $APP_DIR && node dist/db/migrate.js && pm2 startOrReload ecosystem.config.cjs --update-env && pm2 save"
 
-            cd /var/www/notes/api
-            node dist/db/migrate.js
-            pm2 reload notes-api --update-env || pm2 start dist/main.js --name notes-api
-            pm2 save
-          EOF
-
-      # Tell notes-sdk the API changed; it rebuilds from the live spec and publishes only if the spec changed.
-      # Fire-and-forget: if this call fails, the deploy still counts as successful.
-      # SDK_DISPATCH_TOKEN: a fine-grained token with access to un1qu31d/notes-sdk only, Contents: Read and write.
+      # Tell notes-sdk the API changed; it publishes a new version only if the spec changed.
+      # Fire-and-forget: if this fails, the deploy still counts as successful.
       - name: Notify notes-sdk
         continue-on-error: true
         env:
-          SDK_DISPATCH_TOKEN: ${{ secrets.SDK_DISPATCH_TOKEN }}
+          TOKEN: ${{ secrets.SDK_DISPATCH_TOKEN }}
         run: |
-          if [ -z "$SDK_DISPATCH_TOKEN" ]; then
-            echo "::warning::SDK_DISPATCH_TOKEN is not set: notes-sdk was not notified."
-            exit 0
-          fi
-          # A secret pasted with a trailing newline or spaces makes GitHub reject the token.
-          token=$(printf '%s' "$SDK_DISPATCH_TOKEN" | tr -d '[:space:]')
-          status=$(curl -sS -o response.json -w '%{http_code}' -X POST \
-            -H "Authorization: Bearer $token" \
+          curl -fsS -X POST https://api.github.com/repos/un1qu31d/notes-sdk/dispatches \
+            -H "Authorization: Bearer $TOKEN" \
             -H "Accept: application/vnd.github+json" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            https://api.github.com/repos/un1qu31d/notes-sdk/dispatches \
-            -d "{\"event_type\":\"api-deployed\",\"client_payload\":{\"sha\":\"$GITHUB_SHA\"}}")
-          case "$status" in
-            204) echo "Notified notes-sdk of $GITHUB_SHA" ;;
-            401)
-              echo "::error::SDK_DISPATCH_TOKEN was rejected (401): the token is wrong, expired or deleted. Create a new one and replace the secret."
-              # Describe the secret's shape without printing any of it: a fine-grained token is github_pat_ + 82 characters (93 in all).
-              case "$token" in
-                github_pat_*) kind="fine-grained token (github_pat_…)" ;;
-                ghp_*) kind="classic token (ghp_…)" ;;
-                Bearer*|bearer*) kind="starts with 'Bearer': remove it, the secret must be the token alone" ;;
-                \"*|\'*) kind="starts with a quote: remove the quotes" ;;
-                *) kind="not a GitHub token: no github_pat_ or ghp_ prefix" ;;
-              esac
-              echo "The secret is ${#token} characters long, $kind."
-              cat response.json; exit 1 ;;
-            403|404) echo "::error::SDK_DISPATCH_TOKEN can't reach un1qu31d/notes-sdk ($status): give it access to that repository with Contents: Read and write."; cat response.json; exit 1 ;;
-            *) echo "::error::GitHub answered $status"; cat response.json; exit 1 ;;
-          esac
+            -d "{\"event_type\":\"api-deployed\",\"client_payload\":{\"sha\":\"$GITHUB_SHA\"}}"
