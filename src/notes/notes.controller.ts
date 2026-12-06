@@ -19,6 +19,11 @@ import { NotesService } from './notes.service.js';
 const badRequest = { status: 400, description: 'Validation failed', standardSchema: errorResponseSchema } as const;
 const notFound = { status: 404, description: 'Note not found', standardSchema: errorResponseSchema } as const;
 const conflict = { status: 409, description: 'A note already exists at that path', standardSchema: errorResponseSchema } as const;
+const updateConflict = {
+  status: 409,
+  description: 'A note already exists at that path, or the note changed since expectedUpdatedAt',
+  standardSchema: errorResponseSchema,
+} as const;
 
 @ApiTags('notes')
 @Controller('notes')
@@ -51,7 +56,7 @@ export class NotesController {
   @ApiResponse({ status: 200, standardSchema: noteResponseSchema })
   @ApiResponse(badRequest)
   @ApiResponse(notFound)
-  @ApiResponse(conflict)
+  @ApiResponse(updateConflict)
   update(
     @Param('id', { schema: noteIdSchema }) id: number,
     @Body({ schema: updateNoteSchema }) body: UpdateNoteDto,

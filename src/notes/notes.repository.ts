@@ -6,7 +6,7 @@ import type { Database, Transaction } from '../db/database.js';
 import { isRetryableTransactionError, isUniqueViolation } from '../db/db-errors.js';
 import { lockAndEnsureFolders, lockFolders } from '../db/folder-tree.js';
 import { type NewNoteRow, type NoteRow, notes } from '../db/schema.js';
-import { NoteAlreadyExistsException, NoteOrderMismatchException, notePath } from './notes.errors.js';
+import { NoteAlreadyExistsException, NoteModifiedException, NoteOrderMismatchException, notePath } from './notes.errors.js';
 
 export interface NotesPageQuery {
   limit: number;
@@ -78,12 +78,18 @@ export class NotesRepository {
   /**
    * Updates fields and, when `folder` or `position` is given, moves the note: out of its old place (closing
    * the gap) and into the new one (default: the end of the new folder, or where it was if the folder is unchanged).
+   * With `expectedUpdatedAt`, throws NoteModifiedException if the note has been changed since then.
    */
-  update(id: number, changes: NoteChanges, position?: number): Promise<NoteRow | undefined> {
-    return retryOnConflict(() => this.tryUpdate(id, changes, position));
+  update(id: number, changes: NoteChanges, position?: number, expectedUpdatedAt?: Date): Promise<NoteRow | undefined> {
+    return retryOnConflict(() => this.tryUpdate(id, changes, position, expectedUpdatedAt));
   }
 
-  private async tryUpdate(id: number, changes: NoteChanges, position?: number): Promise<NoteRow | undefined> {
+  private async tryUpdate(
+    id: number,
+    changes: NoteChanges,
+    position?: number,
+    expectedUpdatedAt?: Date,
+  ): Promise<NoteRow | undefined> {
     const before = await this.findById(id);
     if (!before) return undefined;
     const target = changes.folder ?? before.folder;
@@ -93,6 +99,7 @@ export class NotesRepository {
       await lockAndEnsureFolders(tx, target, [before.folder]);
       const current = await lockNote(tx, id);
       if (!current) return undefined;
+      if (isStale(current.updatedAt, expectedUpdatedAt)) throw new NoteModifiedException(id, expectedUpdatedAt!);
       if (current.folder !== before.folder) throw new ConcurrentModificationException(`Note ${id}`);
 
       const moving = target !== current.folder || (position !== undefined && position !== current.position);
@@ -181,6 +188,11 @@ async function retryOnConflict<T>(attempt: () => Promise<T>, attempts = 3): Prom
       if (!(error instanceof ConcurrentModificationException) || i >= attempts) throw error;
     }
   }
+}
+
+/** True when the client expected a version of the note (by `updatedAt`) that is no longer the current one. */
+export function isStale(current: Date, expected?: Date): boolean {
+  return expected !== undefined && current.getTime() !== expected.getTime();
 }
 
 async function lockNote(tx: Transaction, id: number): Promise<NoteRow | undefined> {

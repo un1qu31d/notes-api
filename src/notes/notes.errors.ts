@@ -33,6 +33,13 @@ export class NoteOrderMismatchException extends AppException {
   }
 }
 
+/** Not a ConcurrentModificationException: the repository retries those, and a stale write must not be retried. */
+export class NoteModifiedException extends AppException {
+  constructor(noteId: number, expected: Date) {
+    super(ErrorCode.CONCURRENT_MODIFICATION, `Note ${noteId} changed since ${expected.toISOString()}`, HttpStatus.CONFLICT);
+  }
+}
+
 export function notePath(folder: string, title: string): string {
   return `${folder ? `${folder}/` : ''}${title}.md`;
 }

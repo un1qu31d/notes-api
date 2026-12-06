@@ -74,9 +74,11 @@ export const updateNoteSchema = z
     folder: noteFolderSchema,
     content: obsidianContentSchema,
     position: notePositionSchema,
+    /** The `updatedAt` the client last saw. If the note changed since, the update is refused with 409. */
+    expectedUpdatedAt: z.iso.datetime().transform((s) => new Date(s)),
   })
   .partial()
-  .refine((v) => Object.keys(v).length > 0, 'Provide at least one of title, folder, content or position')
+  .refine((v) => Object.keys(v).filter((k) => k !== 'expectedUpdatedAt').length > 0, 'Provide at least one of title, folder, content or position')
   .meta({ id: 'UpdateNote' });
 export type UpdateNoteDto = z.output<typeof updateNoteSchema>;
 

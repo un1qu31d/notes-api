@@ -39,6 +39,13 @@ describe('note schemas', () => {
       expect(updateNoteSchema.safeParse({ title: null }).success).toBe(false);
       expect(updateNoteSchema.parse({ folder: '' })).toEqual({ folder: '' });
     });
+
+    it('accepts expectedUpdatedAt as a Date, but not on its own', () => {
+      const v = updateNoteSchema.parse({ content: 'x', expectedUpdatedAt: '2026-12-06T10:00:00.123Z' });
+      expect(v.expectedUpdatedAt).toEqual(new Date('2026-12-06T10:00:00.123Z'));
+      expect(updateNoteSchema.safeParse({ expectedUpdatedAt: '2026-12-06T10:00:00.123Z' }).success).toBe(false);
+      expect(updateNoteSchema.safeParse({ content: 'x', expectedUpdatedAt: 'yesterday' }).success).toBe(false);
+    });
   });
 
   describe('listNotesQuerySchema', () => {

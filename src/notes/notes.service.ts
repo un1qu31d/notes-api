@@ -49,7 +49,7 @@ export class NotesService {
       ...(dto.folder !== undefined && { folder: dto.folder }),
       ...(dto.content !== undefined && contentColumns(dto.content)),
     };
-    const row = await this.repository.update(id, changes, dto.position);
+    const row = await this.repository.update(id, changes, dto.position, dto.expectedUpdatedAt);
     if (!row) throw new NoteNotFoundException(id);
     return toResponse(row);
   }
