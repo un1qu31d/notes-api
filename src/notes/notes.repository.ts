@@ -14,6 +14,7 @@ export interface NotesPageQuery {
   folder?: string;
   tag?: string;
   q?: string;
+  name?: string;
 }
 
 export type NoteContentColumns = Pick<NewNoteRow, 'content' | 'frontmatter' | 'tags' | 'aliases' | 'links'>;
@@ -46,12 +47,15 @@ export class NotesRepository {
   }
 
   /** Newest first, across folders. Fetches limit + 1 rows: the extra one says whether there's a next page. */
-  async page({ limit, cursor, folder, tag, q }: NotesPageQuery): Promise<{ items: NoteRow[]; nextCursor: number | null }> {
+  async page({ limit, cursor, folder, tag, q, name }: NotesPageQuery): Promise<{ items: NoteRow[]; nextCursor: number | null }> {
     const filters: (SQL | undefined)[] = [
       cursor ? lt(notes.id, cursor) : undefined,
       folder !== undefined ? eq(notes.folder, folder) : undefined,
       tag ? arrayContains(notes.tags, [tag]) : undefined,
       q ? ilike(notes.title, `%${escapeLike(q)}%`) : undefined,
+      name
+        ? sql`(lower(${notes.title}) = lower(${name}) or exists (select 1 from unnest(${notes.aliases}) a where lower(a) = lower(${name})))`
+        : undefined,
     ];
     const rows = await this.db
       .select()

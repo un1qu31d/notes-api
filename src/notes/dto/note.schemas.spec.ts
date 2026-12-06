@@ -54,5 +54,10 @@ describe('note schemas', () => {
       expect(listNotesQuerySchema.parse({}).limit).toBe(20);
       expect(listNotesQuerySchema.safeParse({ limit: '500' }).success).toBe(false);
     });
+
+    it('trims name and rejects an empty one', () => {
+      expect(listNotesQuerySchema.parse({ name: '  Roadmap ' }).name).toBe('Roadmap');
+      expect(listNotesQuerySchema.safeParse({ name: '' }).success).toBe(false);
+    });
   });
 });

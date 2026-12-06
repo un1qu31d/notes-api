@@ -98,6 +98,8 @@ export const listNotesQuerySchema = z.strictObject({
     .optional(),
   /** Case-insensitive match on the title. */
   q: z.string().trim().min(1).max(255).optional(),
+  /** Exact, case-insensitive match on the title or one of the aliases. */
+  name: z.string().trim().min(1).max(255).optional(),
 });
 export type ListNotesQueryDto = z.output<typeof listNotesQuerySchema>;
 

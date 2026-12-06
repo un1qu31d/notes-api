@@ -1,6 +1,6 @@
 import { Test } from '@nestjs/testing';
 import type { NoteRow } from '../db/schema.js';
-import { createNoteSchema, noteResponseSchema, updateNoteSchema } from './dto/note.schemas.js';
+import { createNoteSchema, listNotesQuerySchema, noteResponseSchema, updateNoteSchema } from './dto/note.schemas.js';
 import { NoteNotFoundException } from './notes.errors.js';
 import { NotesRepository } from './notes.repository.js';
 import { NotesService } from './notes.service.js';
@@ -30,6 +30,12 @@ describe('NotesService', () => {
       providers: [NotesService, { provide: NotesRepository, useValue: repository }],
     }).compile();
     service = moduleRef.get(NotesService);
+  });
+
+  it('passes the name filter to the repository page', async () => {
+    repository.page.mockResolvedValue({ items: [], nextCursor: null });
+    await service.list(listNotesQuerySchema.parse({ name: 'Roadmap' }));
+    expect(repository.page).toHaveBeenCalledWith(expect.objectContaining({ name: 'Roadmap' }));
   });
 
   it('passes expectedUpdatedAt to the repository and does not treat it as a change', async () => {
